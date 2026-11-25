@@ -7,13 +7,24 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class EcommerceService
 {
     private function clean(string $value): string
     {
-        return trim(strip_tags($value));
+        $cleaned = preg_replace(
+            '/[\x00-\x20\x7F]+/',
+            ' ',
+            strip_tags($value)
+        );
+
+        if ($cleaned === null) {
+            throw new \RuntimeException('Unable to sanitize text input.');
+        }
+
+        return trim($cleaned);
     }
 
     private function money(float|int|string $value): string
@@ -21,18 +32,27 @@ class EcommerceService
         return number_format((float) $value, 2, '.', '');
     }
 
+    private function generateProductSku(): string
+    {
+        return 'SKU-'.strtoupper((string) Str::ulid());
+    }
+
     public function createProduct(array $data): Product
     {
-        $data['item_sku'] = $this->clean($data['item_sku']);
+        $data['item_sku'] = $this->generateProductSku();
         $data['item_name'] = $this->clean($data['item_name']);
         $data['unit_price'] = $this->money($data['unit_price']);
 
-        return Product::create($data);
+        return DB::transaction(function () use ($data) {
+            return Product::create($data);
+        }, 3);
     }
 
     public function updateProduct(Product $product, array $data): Product
     {
-        foreach (['item_sku', 'item_name'] as $field) {
+        unset($data['item_sku']);
+
+        foreach (['item_name'] as $field) {
             if (isset($data[$field])) {
                 $data[$field] = $this->clean($data[$field]);
             }
@@ -42,9 +62,11 @@ class EcommerceService
             $data['unit_price'] = $this->money($data['unit_price']);
         }
 
-        $product->update($data);
+        return DB::transaction(function () use ($product, $data) {
+            $product->update($data);
 
-        return $product->refresh();
+            return $product->refresh();
+        }, 3);
     }
 
     public function createOrder(array $data): Order
@@ -102,13 +124,23 @@ class EcommerceService
             }
 
             $tax = round((float) ($data['tax_amount'] ?? 0), 2);
+            $grandTotal = round($subtotal + $tax, 2);
+
+            if ($grandTotal > 9999999999.99) {
+                throw ValidationException::withMessages([
+                    'tax_amount' => 'Tax is too high for the order total.',
+                ]);
+            }
+
+            $courier = $this->clean($data['courier'] ?? '');
 
             $order = Order::create([
                 'customer_id' => $data['customer_id'],
                 'shipping_address' => $address,
+                'courier' => $courier === '' ? null : $courier,
                 'order_date' => now(),
                 'tax_amount' => $this->money($tax),
-                'grand_total' => $this->money($subtotal + $tax),
+                'grand_total' => $this->money($grandTotal),
                 'order_status' => 'pending',
             ]);
 
@@ -168,10 +200,10 @@ class EcommerceService
 
                 $oldQuantities = $oldItems
                     ->groupBy('product_id')
-                    ->map(fn ($rows) => $rows->sum('quantity_ordered'));
+                    ->map(fn($rows) => $rows->sum('quantity_ordered'));
 
                 $newItems = collect(
-                    $data['items'] ?? $oldItems->map(fn ($item) => [
+                    $data['items'] ?? $oldItems->map(fn($item) => [
                         'product_id' => $item->product_id,
                         'quantity_ordered' => $item->quantity_ordered,
                     ])->all()
@@ -253,6 +285,11 @@ class EcommerceService
             $order->shipping_address = $address;
             $order->order_status = $newStatus;
 
+            if (array_key_exists('courier', $data)) {
+                $courier = $this->clean($data['courier'] ?? '');
+                $order->courier = $courier === '' ? null : $courier;
+            }
+
             if (isset($data['customer_id'])) {
                 $order->customer_id = $data['customer_id'];
             }
@@ -265,9 +302,15 @@ class EcommerceService
                 ? $order->orderItems()->sum('subtotal_amount')
                 : $order->orderItems()->sum('subtotal_amount');
 
-            $order->grand_total = $this->money(
-                (float) $subtotal + (float) $order->tax_amount
-            );
+            $grandTotal = round((float) $subtotal + (float) $order->tax_amount, 2);
+
+            if ($grandTotal > 9999999999.99) {
+                throw ValidationException::withMessages([
+                    'tax_amount' => 'Tax is too high for the order total.',
+                ]);
+            }
+
+            $order->grand_total = $this->money($grandTotal);
 
             $order->save();
 

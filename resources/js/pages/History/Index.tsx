@@ -10,7 +10,7 @@ type HistoryOrder = {
     original_order_id?: number;
     customer?: { customer_name: string };
     customer_name?: string;
-    order_date: string;
+    order_date?: string;
     order_status: string;
     grand_total: string;
     order_items_count?: number;
@@ -75,7 +75,7 @@ function OrderHistoryTable({ orders, deleted = false }: { orders: PaginatedOrder
                                     <td className="px-3 py-4">{order.item_count ?? order.order_items_count}</td>
                                     <td className="px-3 py-4 text-right font-medium">{currency.format(Number(order.grand_total))}</td>
                                     <td className="px-3 py-4 text-right">
-                                        <Badge variant={deleted ? 'destructive' : 'secondary'}>{deleted ? 'deleted' : order.order_status}</Badge>
+                                        <Badge variant="secondary">{deleted ? 'removed' : order.order_status}</Badge>
                                     </td>
                                 </tr>
                             ))}

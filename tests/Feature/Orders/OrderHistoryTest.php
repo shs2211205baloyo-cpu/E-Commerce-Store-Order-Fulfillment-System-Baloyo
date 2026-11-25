@@ -4,6 +4,7 @@ namespace Tests\Feature\Orders;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\DeletedOrderHistory;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -33,13 +34,20 @@ class OrderHistoryTest extends TestCase
             ->delete(route('orders.destroy', $deletedOrder))
             ->assertRedirect(route('orders.index'));
 
+        $deletedHistory = DeletedOrderHistory::query()
+            ->where('original_order_id', $deletedOrder->id)
+            ->firstOrFail();
+
         $this->actingAs(User::factory()->create())
             ->get(route('history.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('History/Index')
                 ->where('transactions.data.0.id', $deliveredOrder->id)
+                ->where('transactions.data.0.order_items_count', 1)
+                ->missing('transactions.data.0.order_items')
                 ->where('transactions.total', 1)
+                ->where('deletedOrders.data.0.id', $deletedHistory->id)
                 ->where('deletedOrders.data.0.original_order_id', $deletedOrder->id)
                 ->where('deletedOrders.data.0.customer_name', $customer->customer_name)
                 ->where('deletedOrders.total', 1));

@@ -8,7 +8,7 @@ class DeletedOrderHistory extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = [
+    protected $fillable = [ 
         'original_order_id',
         'customer_name',
         'order_date',

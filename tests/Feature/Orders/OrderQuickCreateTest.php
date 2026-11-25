@@ -3,8 +3,11 @@
 namespace Tests\Feature\Orders;
 
 use App\Models\Category;
+use App\Models\Product;
 use App\Models\User;
+use Database\Seeders\CategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class OrderQuickCreateTest extends TestCase
@@ -36,7 +39,6 @@ class OrderQuickCreateTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->post(route('orders.products.store'), [
                 'category_id' => $category->id,
-                'item_sku' => 'QUICK-001',
                 'item_name' => 'Quick Order Product',
                 'unit_price' => '12.50',
                 'stock_quantity' => 3,
@@ -46,11 +48,65 @@ class OrderQuickCreateTest extends TestCase
 
         $this->assertDatabaseHas('products', [
             'category_id' => $category->id,
-            'item_sku' => 'QUICK-001',
             'item_name' => 'Quick Order Product',
             'unit_price' => '12.50',
             'stock_quantity' => 3,
         ]);
+
+        $sku = Product::query()
+            ->where('item_name', 'Quick Order Product')
+            ->value('item_sku');
+
+        $this->assertMatchesRegularExpression('/^SKU-[0-9A-HJKMNP-TV-Z]{26}$/', (string) $sku);
+    }
+
+    public function test_default_categories_are_available_on_the_order_form(): void
+    {
+        Category::create([
+            'category_name' => 'Demo',
+        ]);
+
+        $seeder = app(CategorySeeder::class);
+        $seeder->run();
+        $seeder->run();
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('orders.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Orders/Create')
+                ->has('categories', 10)
+                ->where('couriers', ['LBC', 'J&T EXPRESS', 'JRS'])
+                ->where('categories.0.category_name', 'Books & Stationery')
+                ->where('categories.7.category_name', 'Motorcycle Parts'));
+    }
+
+    public function test_product_text_is_sanitized_before_storage(): void
+    {
+        $category = Category::create([
+            'category_name' => 'Sanitized Product Category',
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('orders.products.store'), [
+                'category_id' => $category->id,
+                'item_sku' => "<b>SAFE-001</b>\x01",
+                'item_name' => '<i>Safe</i> Product',
+                'unit_price' => '12.50',
+                'stock_quantity' => 3,
+            ])
+            ->assertRedirect(route('orders.create'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'item_name' => 'Safe Product',
+        ]);
+
+        $sku = Product::query()
+            ->where('item_name', 'Safe Product')
+            ->value('item_sku');
+
+        $this->assertMatchesRegularExpression('/^SKU-[0-9A-HJKMNP-TV-Z]{26}$/', (string) $sku);
     }
 
     public function test_guests_cannot_create_customers_or_products_from_the_order_form(): void

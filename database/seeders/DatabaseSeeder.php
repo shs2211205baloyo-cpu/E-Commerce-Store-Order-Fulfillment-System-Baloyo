@@ -27,6 +27,8 @@ class DatabaseSeeder extends Seeder
             'category_name' => 'Demo',
         ]);
 
+        $this->call(CategorySeeder::class);
+
         Customer::query()->firstOrCreate(
             ['customer_email' => 'customer@example.test'],
             ['customer_name' => 'Sample Customer'],

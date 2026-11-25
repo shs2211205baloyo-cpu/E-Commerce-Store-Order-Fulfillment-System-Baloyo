@@ -21,43 +21,58 @@ class OrderController extends Controller
 
     public function index(): Response
     {
-        return Inertia::render('Orders/Index', [
-            'orders' => Order::with([
-                'customer',
-                'orderItems.product.category',
-            ])->latest()->paginate(10),
+        return Inertia::render('Orders/Index', [  // sala need to optimize this query
+            'orders' => Order::query()
+                ->select(['id', 'customer_id', 'shipping_address', 'courier', 'order_date', 'grand_total', 'order_status'])
+                ->with('customer:id,customer_name')
+                ->withCount('orderItems')
+                ->latest()
+                ->paginate(10),
         ]);
     }
 
     public function create(): Response
     {
         return Inertia::render('Orders/Create', [
-            'customers' => Customer::orderBy('customer_name')->get(),
-            'products' => Product::with('category')
+            'customers' => Customer::query()
+                ->select(['id', 'customer_name', 'customer_email'])
+                ->orderBy('customer_name')
+                ->get(),
+            'products' => Product::with('category:id,category_name')
+                ->select(['id', 'category_id', 'item_sku', 'item_name', 'unit_price', 'stock_quantity'])
                 ->where('stock_quantity', '>', 0)
                 ->orderBy('item_name')
                 ->get(),
-            'categories' => Category::orderBy('category_name')->get(),
+            'categories' => Category::query()
+                ->select(['id', 'category_name'])
+                ->orderBy('category_name')
+                ->get(),
+            'couriers' => config('shipping.couriers'),
         ]);
     }
 
     public function edit(string $id): Response
     {
-        $order = Order::with([
-            'customer',
-            'orderItems.product',
-        ])->findOrFail($id);
+        $order = Order::query()
+            ->select(['id', 'customer_id', 'shipping_address', 'courier', 'tax_amount', 'grand_total', 'order_status'])
+            ->with('orderItems:id,order_id,product_id,quantity_ordered')
+            ->findOrFail($id);
 
         $orderProductIds = $order->orderItems->pluck('product_id');
 
         return Inertia::render('Orders/Edit', [
             'order' => $order,
-            'customers' => Customer::orderBy('customer_name')->get(),
-            'products' => Product::with('category')
+            'customers' => Customer::query()
+                ->select(['id', 'customer_name', 'customer_email'])
+                ->orderBy('customer_name')
+                ->get(),
+            'products' => Product::with('category:id,category_name')
+                ->select(['id', 'category_id', 'item_sku', 'item_name', 'unit_price', 'stock_quantity'])
                 ->where('stock_quantity', '>', 0)
                 ->orWhereIn('id', $orderProductIds)
                 ->orderBy('item_name')
                 ->get(),
+            'couriers' => config('shipping.couriers'),
         ]);
     }
 

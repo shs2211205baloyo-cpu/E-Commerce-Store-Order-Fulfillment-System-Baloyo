@@ -161,8 +161,13 @@ export default function Dashboard({ stats, recentOrders, lowStockItems }: Dashbo
                                                         <Badge
                                                             variant={
                                                                 order.order_status === 'cancelled'
-                                                                    ? 'destructive'
+                                                                    ? 'outline'
                                                                     : 'secondary'
+                                                            }
+                                                            className={
+                                                                order.order_status === 'cancelled'
+                                                                    ? 'border-transparent text-destructive'
+                                                                    : undefined
                                                             }
                                                         >
                                                             {order.order_status}

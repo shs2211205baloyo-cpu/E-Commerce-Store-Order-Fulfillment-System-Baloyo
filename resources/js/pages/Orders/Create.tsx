@@ -45,12 +45,13 @@ type Category = {
 
 type OrderItemInput = {
     product_id: string;
-    quantity_ordered: number;
+    quantity_ordered: string;
 };
 
 type OrderFormData = {
     customer_id: string;
     shipping_address: string;
+    courier: string;
     tax_amount: string;
     items: OrderItemInput[];
 };
@@ -62,7 +63,6 @@ type CustomerFormData = {
 
 type ProductFormData = {
     category_id: string;
-    item_sku: string;
     item_name: string;
     unit_price: string;
     stock_quantity: string;
@@ -72,6 +72,7 @@ type CreateOrderProps = {
     customers: Customer[];
     products: Product[];
     categories: Category[];
+    couriers: string[];
 };
 
 function CustomerOption({ name, email }: { name: string; email: string }) {
@@ -93,12 +94,44 @@ const currency = new Intl.NumberFormat('en-PH', {
     currency: 'PHP',
 });
 
-export default function CreateOrder({ customers, products, categories }: CreateOrderProps) {
-    const { data, setData, post, processing, errors } = useForm<OrderFormData>({
+const MAX_TAX_AMOUNT = 9999999999.99;
+const MAX_QUANTITY = 4294967295;
+
+const normalizeTax = (value: string) => {
+    const parsedValue = Number(value);
+    return String(Number.isFinite(parsedValue) ? Math.min(Math.max(parsedValue, 0), MAX_TAX_AMOUNT) : 0);
+};
+
+const validateTax = (value: string) => {
+    if (value === '') {
+        return '';
+    }
+    if (!/^\d*(?:\.\d{0,2})?$/.test(value)) {
+        return 'Tax can have no more than 2 decimal places.';
+    }
+    const parsedValue = Number(value);
+    if (!Number.isFinite(parsedValue) || parsedValue < 0) {
+        return 'Tax cannot be negative.';
+    }
+    if (parsedValue > MAX_TAX_AMOUNT) {
+        return 'Tax cannot exceed ₱9,999,999,999.99.';
+    }
+    return '';
+};
+
+const normalizeQuantity = (value: string, maxQuantity?: number) => {
+    const parsedValue = Number(value);
+    const upperLimit = Math.min(maxQuantity ?? MAX_QUANTITY, MAX_QUANTITY);
+    return String(Number.isFinite(parsedValue) ? Math.min(Math.max(Math.trunc(parsedValue), 1), upperLimit) : upperLimit);
+};
+
+export default function CreateOrder({ customers, products, categories, couriers }: CreateOrderProps) {
+    const { data, setData, post, transform, processing, errors } = useForm<OrderFormData>({
         customer_id: '',
         shipping_address: '',
+        courier: '',
         tax_amount: '0',
-        items: [{ product_id: '', quantity_ordered: 1 }],
+        items: [{ product_id: '', quantity_ordered: '1' }],
     });
     const customerForm = useForm<CustomerFormData>({
         customer_name: '',
@@ -106,7 +139,6 @@ export default function CreateOrder({ customers, products, categories }: CreateO
     });
     const productForm = useForm<ProductFormData>({
         category_id: '',
-        item_sku: '',
         item_name: '',
         unit_price: '',
         stock_quantity: '1',
@@ -116,10 +148,21 @@ export default function CreateOrder({ customers, products, categories }: CreateO
 
     const subtotal = data.items.reduce((total, item) => {
         const product = products.find((candidate) => String(candidate.id) === item.product_id);
-        return total + (product ? Number(product.unit_price) * item.quantity_ordered : 0);
+        return total + (product ? Number(product.unit_price) * Number(item.quantity_ordered || 0) : 0);
     }, 0);
-    const tax = Number(data.tax_amount) || 0;
+    const parsedTax = Number(data.tax_amount);
+    const tax = Number.isFinite(parsedTax) ? Math.min(Math.max(parsedTax, 0), MAX_TAX_AMOUNT) : 0;
     const total = subtotal + tax;
+    const taxError = validateTax(data.tax_amount);
+
+    const updateTax = (value: string) => {
+        if (/^\d*(?:\.\d{0,2})?$/.test(value)) {
+            const parsedValue = value === '' ? 0 : Number(value);
+            if (Number.isFinite(parsedValue) && parsedValue >= 0 && parsedValue <= MAX_TAX_AMOUNT) {
+                setData('tax_amount', value);
+            }
+        }
+    };
 
     const itemError = (index: number, field: 'product_id' | 'quantity_ordered') => {
         const key = `items.${index}.${field}`;
@@ -128,6 +171,20 @@ export default function CreateOrder({ customers, products, categories }: CreateO
 
     const submit: FormEventHandler = (event) => {
         event.preventDefault();
+        if (taxError) {
+            return;
+        }
+        transform((formData) => ({
+            ...formData,
+            tax_amount: normalizeTax(formData.tax_amount),
+            items: formData.items.map((item) => ({
+                ...item,
+                quantity_ordered: normalizeQuantity(
+                    item.quantity_ordered,
+                    products.find((product) => String(product.id) === item.product_id)?.stock_quantity,
+                ),
+            })),
+        }));
         post('/orders');
     };
 
@@ -157,7 +214,7 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                     if (emptyItemIndex >= 0) {
                         updateItem(emptyItemIndex, { product_id: String(productId) });
                     } else {
-                        setData('items', [...data.items, { product_id: String(productId), quantity_ordered: 1 }]);
+                        setData('items', [...data.items, { product_id: String(productId), quantity_ordered: '1' }]);
                     }
                 }
                 productForm.reset();
@@ -174,8 +231,14 @@ export default function CreateOrder({ customers, products, categories }: CreateO
         );
     };
 
+    const updateQuantity = (index: number, value: string) => {
+        if (/^\d*$/.test(value)) {
+            updateItem(index, { quantity_ordered: value });
+        }
+    };
+
     const addItem = () => {
-        setData('items', [...data.items, { product_id: '', quantity_ordered: 1 }]);
+        setData('items', [...data.items, { product_id: '', quantity_ordered: '1' }]);
     };
 
     const removeItem = (index: number) => {
@@ -278,6 +341,24 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                     />
                                     <InputError message={errors.shipping_address} />
                                 </div>
+                                <div className="grid gap-2">
+                                    <label htmlFor="courier" className="text-sm font-medium">
+                                        Courier
+                                    </label>
+                                    <Select value={data.courier} onValueChange={(value) => setData('courier', value)}>
+                                        <SelectTrigger id="courier">
+                                            <SelectValue placeholder="Select a courier" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {couriers.map((courier) => (
+                                                <SelectItem key={courier} value={courier}>
+                                                    {courier}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError message={errors.courier} />
+                                </div>
                             </CardContent>
                         </Card>
 
@@ -357,7 +438,7 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                                 </Select>
                                                 {selectedProduct && (
                                                     <p className="text-xs text-muted-foreground">
-                                                        SKU {selectedProduct.item_sku}
+                                                        Product code {selectedProduct.item_sku}
                                                         {selectedProduct.category
                                                             ? ` · ${selectedProduct.category.category_name}`
                                                             : ''}{' '}
@@ -376,9 +457,13 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                                     min={1}
                                                     max={selectedProduct?.stock_quantity}
                                                     value={item.quantity_ordered}
-                                                    onChange={(event) =>
+                                                    onChange={(event) => updateQuantity(index, event.target.value)}
+                                                    onBlur={() =>
                                                         updateItem(index, {
-                                                            quantity_ordered: Number(event.target.value),
+                                                            quantity_ordered: normalizeQuantity(
+                                                                item.quantity_ordered,
+                                                                selectedProduct?.stock_quantity,
+                                                            ),
                                                         })
                                                     }
                                                 />
@@ -398,7 +483,10 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                             </div>
                                             {selectedProduct && (
                                                 <p className="text-sm font-medium sm:col-span-3 sm:text-right">
-                                                    Line total: {currency.format(Number(selectedProduct.unit_price) * item.quantity_ordered)}
+                                                    Line total:{' '}
+                                                    {currency.format(
+                                                        Number(selectedProduct.unit_price) * Number(item.quantity_ordered || 0),
+                                                    )}
                                                 </p>
                                             )}
                                         </div>
@@ -416,9 +504,9 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                 <CardDescription>Review charges before placing the order.</CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-4">
-                                <div className="flex items-center justify-between text-sm">
+                                <div className="flex items-start justify-between gap-4 text-sm">
                                     <span className="text-muted-foreground">Subtotal</span>
-                                    <span>{currency.format(subtotal)}</span>
+                                    <span className="max-w-[70%] break-all text-right">{currency.format(subtotal)}</span>
                                 </div>
                                 <div className="grid gap-2">
                                     <label htmlFor="tax_amount" className="text-sm font-medium">
@@ -432,17 +520,21 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                             id="tax_amount"
                                             type="number"
                                             min="0"
+                                            max={MAX_TAX_AMOUNT}
                                             step="0.01"
+                                            inputMode="decimal"
                                             value={data.tax_amount}
-                                            onChange={(event) => setData('tax_amount', event.target.value)}
+                                            onChange={(event) => updateTax(event.target.value)}
+                                            onBlur={() => setData('tax_amount', normalizeTax(data.tax_amount))}
+                                            aria-invalid={Boolean(taxError || errors.tax_amount)}
                                             className="pl-7"
                                         />
                                     </div>
-                                    <InputError message={errors.tax_amount} />
+                                    <InputError message={taxError || errors.tax_amount} />
                                 </div>
-                                <div className="flex items-center justify-between border-t pt-4 font-semibold">
+                                <div className="flex items-start justify-between gap-4 border-t pt-4 font-semibold">
                                     <span>Total</span>
-                                    <span>{currency.format(total)}</span>
+                                    <span className="max-w-[70%] break-all text-right">{currency.format(total)}</span>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
                                     Product prices and available stock are verified when the order is submitted.
@@ -534,18 +626,9 @@ export default function CreateOrder({ customers, products, categories }: CreateO
                                 </Select>
                                 <InputError message={productForm.errors.category_id} />
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="new-product-sku" className="text-sm font-medium">
-                                    SKU
-                                </label>
-                                <Input
-                                    id="new-product-sku"
-                                    value={productForm.data.item_sku}
-                                    onChange={(event) => productForm.setData('item_sku', event.target.value)}
-                                    required
-                                />
-                                <InputError message={productForm.errors.item_sku} />
-                            </div>
+                            <p className="text-sm text-muted-foreground">
+                                A unique product code will be generated automatically when you save.
+                            </p>
                             <div className="grid gap-2">
                                 <label htmlFor="new-product-name" className="text-sm font-medium">
                                     Product name

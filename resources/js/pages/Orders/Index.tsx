@@ -1,19 +1,29 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import { type SharedData } from '@/types';
 
 type Order = {
     id: number;
     customer: { customer_name: string };
+    shipping_address: string;
+    courier: string | null;
     order_date: string;
     order_status: string;
     grand_total: string;
-    order_items: { id: number }[];
+    order_items_count: number;
 };
 
 type PaginationLink = {
@@ -127,32 +137,79 @@ export default function OrdersIndex({ orders }: OrderIndexProps) {
                                                     <td className="px-3 py-4 text-muted-foreground">
                                                         {new Date(order.order_date).toLocaleDateString()}
                                                     </td>
-                                                    <td className="px-3 py-4">{order.order_items.length}</td>
+                                                    <td className="px-3 py-4">{order.order_items_count}</td>
                                                     <td className="px-3 py-4 text-right font-medium">
                                                         {currency.format(Number(order.grand_total))}
                                                     </td>
                                                     <td className="px-3 py-4 text-right">
-                                                        <Badge variant={order.order_status === 'cancelled' ? 'destructive' : 'secondary'}>
+                                                        <Badge
+                                                            variant={order.order_status === 'cancelled' ? 'outline' : 'secondary'}
+                                                            className={
+                                                                order.order_status === 'cancelled'
+                                                                    ? 'border-transparent text-destructive'
+                                                                    : undefined
+                                                            }
+                                                        >
                                                             {order.order_status}
                                                         </Badge>
                                                     </td>
                                                     <td className="px-3 py-4 text-right">
                                                         <div className="flex justify-end gap-2">
-                                                            <Button variant="outline" size="sm" asChild>
+                                                            <Dialog>
+                                                                <DialogTrigger asChild>
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="outline"
+                                                                        size="icon"
+                                                                        aria-label={`View shipping address for order #${order.id}`}
+                                                                        title={`View shipping address for order #${order.id}`}
+                                                                    >
+                                                                        <Eye />
+                                                                    </Button>
+                                                                </DialogTrigger>
+                                                                <DialogContent>
+                                                                    <DialogHeader>
+                                                                        <DialogTitle>Shipment details</DialogTitle>
+                                                                        <DialogDescription>
+                                                                            Order #{order.id} for {order.customer.customer_name}
+                                                                        </DialogDescription>
+                                                                    </DialogHeader>
+                                                                    <div className="grid gap-4 text-sm">
+                                                                        <div className="grid gap-1">
+                                                                            <p className="font-medium">Shipping address</p>
+                                                                            <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                                                                                {order.shipping_address || 'No shipping address provided.'}
+                                                                            </p>
+                                                                        </div>
+                                                                        <div className="grid gap-1">
+                                                                            <p>
+                                                                                <span className="font-medium">Courier: </span>
+                                                                                {order.courier || 'Not provided'}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                </DialogContent>
+                                                            </Dialog>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="icon"
+                                                                asChild
+                                                                aria-label={`Edit order #${order.id}`}
+                                                                title={`Edit order #${order.id}`}
+                                                            >
                                                                 <Link href={`/orders/${order.id}/edit`}>
                                                                     <Pencil />
-                                                                    Edit
                                                                 </Link>
                                                             </Button>
                                                             <Button
                                                                 type="button"
                                                                 variant="destructive"
-                                                                size="sm"
+                                                                size="icon"
                                                                 onClick={() => deleteOrder(order)}
                                                                 aria-label={`Delete order #${order.id}`}
+                                                                title={`Delete order #${order.id}`}
                                                             >
                                                                 <Trash2 />
-                                                                Delete
                                                             </Button>
                                                         </div>
                                                     </td>
