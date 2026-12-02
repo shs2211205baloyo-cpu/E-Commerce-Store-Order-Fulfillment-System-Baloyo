@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\DeletedOrderHistory;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\Product;
+ use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
